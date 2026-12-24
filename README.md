@@ -1,3 +1,7 @@
+> [!NOTE]
+> **Faster successor available:** Run [GLM-5.3-Flash EXL3 4bpw on TensorFold (40.30 tok/s C1 prose)](https://github.com/sfxnz/GLM-5.3-Flash-EXL3-4bpw-TensorFold-2x-DGX-Spark).
+> Browse all 1x and 2x NVIDIA DGX Spark recipes in [**spark-recipes**](https://github.com/sfxnz/spark-recipes).
+
 # GLM-5.3-Flash NVFP4 · vLLM · 2× DGX Spark
 
 Serve [nvidia/GLM-5.3-Flash-NVFP4](https://huggingface.co/nvidia/GLM-5.3-Flash-NVFP4) across two NVIDIA DGX Spark (GB10) nodes at tensor-parallel 2.
