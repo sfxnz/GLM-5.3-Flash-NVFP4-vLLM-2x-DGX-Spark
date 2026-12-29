@@ -107,7 +107,7 @@ def main() -> int:
         "docker build -f docker/Dockerfile.sm121-v10",
         "docker build -f docker/Dockerfile.sm121-v11",
         "docker build -f docker/Dockerfile.sm121-v13",
-        "docker save glm53-sm121-v13 | ssh spark2 docker load",
+        'docker save glm53-sm121-v13 | ssh "$WORKER_HOST" docker load',
         "./run.sh",
         "./stop.sh",
         "python3 bench_decode.py",
