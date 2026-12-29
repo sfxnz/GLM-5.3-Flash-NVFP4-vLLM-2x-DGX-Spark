@@ -1,8 +1,10 @@
-> [!NOTE]
-> **Faster successor available:** Run [GLM-5.3-Flash EXL3 4bpw on TensorFold (40.30 tok/s C1 prose)](https://github.com/sfxnz/GLM-5.3-Flash-EXL3-4bpw-TensorFold-2x-DGX-Spark).
-> Browse all 1x and 2x NVIDIA DGX Spark recipes in [**spark-recipes**](https://github.com/sfxnz/spark-recipes).
+![GLM 5.3 · Flash / NVFP4 / vLLM / 2× DGX Spark](assets/hero.svg)
+
+[Recipes](https://github.com/sfxnz/spark-recipes) · [Fit Explorer](https://huggingface.co/spaces/sfxnz/dgx-spark-fit-explorer) · [Weights](https://huggingface.co/nvidia/GLM-5.3-Flash-NVFP4) · [X](https://x.com/sfxnz)
 
 # GLM-5.3-Flash NVFP4 · vLLM · 2× DGX Spark
+
+For new deployments, see [GLM 5.3 Flash EXL3 on TensorFold](https://github.com/sfxnz/GLM-5.3-Flash-EXL3-4bpw-TensorFold-2x-DGX-Spark).
 
 Serve [nvidia/GLM-5.3-Flash-NVFP4](https://huggingface.co/nvidia/GLM-5.3-Flash-NVFP4) across two NVIDIA DGX Spark (GB10) nodes at tensor-parallel 2.
 
@@ -10,19 +12,21 @@ Serve [nvidia/GLM-5.3-Flash-NVFP4](https://huggingface.co/nvidia/GLM-5.3-Flash-N
 
 Stock `vllm/vllm-openai:glm53-flash-arm64-cu130` loads on sm_121 and echoes the prompt. Build the local image chain through `glm53-sm121-v13` first.
 
-## Measured on 2× DGX Spark (L.A.I.L lab)
+## Measured on 2× DGX Spark
 
-Published decode is prose only. Do not score decode from structured, code, or other cells. The table is ruler v2 (`bench_decode.py`) on the current defaults (see Defaults). c=1 is cell A: 8 distinct prose prompts, 512 forced tokens, greedy, thinking off. c=2 is cell H: the same prompts as two distinct streams; its TTFT includes prefix-cache hits, so it is not comparable to A's. Each value is the mean of three boots of plain `./run.sh` on 2026-09-28 (F1, F2b, G2), with each boot's two panels averaged first. Step ms and acceptance length are per verify step.
+The table reports latency and acceptance from three boots of `./run.sh` (F1, F2b and G2). Cell A uses eight distinct prose prompts. Cell H uses two streams with prefix-cache hits, which affect TTFT.
 
-E0, the nvidia pack on `glm53-sm121-v11` without the v13 knobs, measured A 19.73 and H 13.87 tok/s per stream (one boot, two panels averaged). `kit/compare.py` puts the three boots at A +52.3% [+51.0, +53.6] and H +49.2% [+45.2, +53.2] ([`evidence/e6-prefill/compare-f12g2-vs-e0.txt`](evidence/e6-prefill/compare-f12g2-vs-e0.txt)).
+The [baseline comparison](evidence/e6-prefill/compare-f12g2-vs-e0.txt) uses the NVIDIA pack on `glm53-sm121-v11` before the v13 changes.
 
-A request that omits sampling params is served at `generation_config.json`'s T=1.0 / top_p 0.95 (vLLM `--generation-config auto`). Cell G (A's prompts sampled that way) ran 28.44 / 28.46 tok/s on F1 / G2. Quality on that path is unmeasured. Prose is the low-acceptance regime. Structured (cell J, count 1→200) measures occupancy and acceptance only.
+A request that omits sampling params is served at `generation_config.json`'s T=1.0 / top_p 0.95 (vLLM `--generation-config auto`). Quality with those parameters is unmeasured. Prose is the low-acceptance regime. Structured (cell J, count 1→200) measures occupancy and acceptance only.
 
-<!-- BEGIN generated measured from recipe.yaml — edit recipe.yaml and run kit/render.py -->
-| Phase | Concurrency | Decode tok/s per stream | Aggregate tok/s | TTFT p50 | Step ms | Acceptance length |
-|---|---|---:|---:|---:|---:|---:|
-| prose | 1 | 30.04 | 30.04 | 0.26 s | 73.2 | 2.21 |
-| prose | 2 | 20.69 | 39.43 | 0.36 s | 105.3 | 2.18 |
+<!-- BEGIN generated measured from recipe.yaml - edit recipe.yaml and run kit/render.py -->
+Decode speed is pending a verified prose run at `T=0.7-1.0` with thinking on.
+
+| Phase | Concurrency | TTFT p50 | Step ms | Acceptance length |
+|---|---|---:|---:|---:|
+| prose | 1 | 0.26 s | 73.2 | 2.21 |
+| prose | 2 | 0.36 s | 105.3 | 2.18 |
 <!-- END generated measured -->
 
 ### From E0 to the defaults
@@ -63,10 +67,10 @@ The occupancy settings come from the 2026-08/09 tuning on the LibertAI pin (rece
 
 ## Requirements
 
-- Two DGX Sparks on the QSFP RoCE link (stock `10.100.8.1` / `10.100.8.2`)
+- Two DGX Sparks on the QSFP RoCE link
 - Docker + NVIDIA Container Toolkit on both nodes
 - About 220 GiB free disk per node for the weights (~190.5 GiB nvidia pack plus the DFlash2 draft)
-- SSH from the head node to the worker (`spark2` in this lab)
+- SSH from the head node to the worker
 
 ```bash
 hf auth login
@@ -83,7 +87,8 @@ docker build -f docker/Dockerfile.sm121-v9 -t glm53-sm121-v9 docker
 docker build -f docker/Dockerfile.sm121-v10 -t glm53-sm121-v10 docker
 docker build -f docker/Dockerfile.sm121-v11 -t glm53-sm121-v11 docker
 docker build -f docker/Dockerfile.sm121-v13 -t glm53-sm121-v13 docker
-docker save glm53-sm121-v13 | ssh spark2 docker load
+# Set WORKER_HOST to the SSH name of the second Spark.
+docker save glm53-sm121-v13 | ssh "$WORKER_HOST" docker load
 ```
 
 Build once on the head and copy the image to the worker with `docker save | docker load` as above. That took 253 s in E1 and gave both nodes the same image ID (`evidence/e1-v13-build/`). Separate builds on each node give different image IDs, so nothing proves the two ranks run the same bits; E0 ran two different v11 builds. With `ORCHESTRATE=auto` (and in `VALIDATE_ONLY=1` when SSH works) `run.sh` compares the image IDs on both nodes and warns on a mismatch.
@@ -128,22 +133,22 @@ The draft model's license is CC BY-NC-ND 4.0 (research and evaluation; commercia
 
 ## Quick start
 
-On the head Spark (`spark1`):
+On the head Spark:
 
 ```bash
 chmod +x run.sh stop.sh
 ./run.sh
 ```
 
-The head script copies itself to `spark2`, starts the worker, waits 25s, then starts rank 0. A boot is weight load plus warmup. With a warm JIT cache the final boots were ready in 15–17 minutes (E5, E6). The first boot on a new image also compiles its kernels and took 21 minutes (E1a, E6 G1).
+The head script copies itself to the worker, starts the worker, waits 25s, then starts rank 0. A boot is weight load plus warmup. With a warm JIT cache the final boots were ready in 15–17 minutes (E5, E6). The first boot on a new image also compiles its kernels and took 21 minutes (E1a, E6 G1).
 
 If SSH is not set up, start the worker yourself, then the head:
 
 ```bash
-# spark2
+# the worker
 ROLE=worker ./run.sh
 
-# spark1
+# the head
 ROLE=head ./run.sh
 ```
 
@@ -175,7 +180,7 @@ Stop both ranks from the head:
 
 ## Defaults
 
-<!-- BEGIN generated defaults from recipe.yaml — edit recipe.yaml and run kit/render.py -->
+<!-- BEGIN generated defaults from recipe.yaml - edit recipe.yaml and run kit/render.py -->
 | Setting | Value |
 |---|---|
 | Image | `glm53-sm121-v13` (local; chain v8 → v9 → v10 → v11 → v13, see Build the image for the v11 rollback) |
@@ -185,7 +190,7 @@ Stop both ranks from the head:
 | `--max-num-seqs` | 2 |
 | `--kv-cache-dtype` | `fp8_e4m3` |
 | `--kv-cache-memory` | `4445787956` (4.14 GiB) |
-| `--moe-backend` | `marlin`, routed experts only (`run.sh` refuses `flashinfer_cutlass`; it OOM'd spark2) |
+| `--moe-backend` | `marlin`, routed experts only (`run.sh` refuses `flashinfer_cutlass`; it ran out of memory on the worker) |
 | `--linear-backend` | `marlin`, dense quantized linears (the nvidia pack's layer 0-2 MLP is NVFP4; `run.sh` refuses other values, whose NVFP4 GEMMs JIT on sm_121) |
 | Checkpoint | `09b04e5e74bca08ca8549fc736d4cdd8624bfde3` (official NVIDIA ModelOpt 0.47.0; `MODEL=LibertAIDAI/GLM-5.3-Flash-NVFP4 SNAPSHOT_REV=caca4e6a4ebbd66f159d3d2fc256683fd6e27177` rolls back) |
 | Vision | on (`LANGUAGE_MODEL_ONLY=0`; the pack is `Glm5NextForConditionalGeneration` with `vision_config`) |
@@ -208,11 +213,11 @@ Stop both ranks from the head:
 
 The v13 rows cite one boot each: E2e (`evidence/e2e-nvfp4-draft-only/notes.txt`), E3a (`evidence/e3a-kpool-det/notes.txt`), E3b (`evidence/e3b-av-tau0.2/notes.txt`), E4a (`evidence/e4a-int8/notes.txt`), E4b (`evidence/e4b-int8-tau0.3/notes.txt`) and E6 (`evidence/e6-prefill/notes.txt`). The measured table is the combined defaults on three boots. E3a and E3b also ran `GLM53_DETERMINISTIC_MLA_INDEX=1`, which was later dropped from the image because it changed nothing measurable (`evidence/decision.tsv`, `e3a-det-index-remove`). To A/B one switch, set only that knob to its off value.
 
-The official NVIDIA pack is W4A4 on experts and dense MLP. `--moe-backend` covers only the routed experts; the layer 0-2 dense MLP goes through `--linear-backend`. With `--linear-backend auto` vLLM picks a FlashInfer FP4 GEMM on sm_121 that JIT-compiles during the first profile forward, so `run.sh` pins `LINEAR_BACKEND=marlin` and refuses other values unless `FORCE_UNSAFE_LINEAR=1`. Both ranks should log `Using MarlinNvFp4LinearKernel for NVFP4 GEMM`. Marlin dequantizes weights and never reads an activation `input_scale`, so this pin is a weight-layout + dense-MLP change until an SM121 W4A4 MoE path exists that does not JIT-OOM. `flashinfer_cutlass` is not that path on 2× GB10. v11 dies at JIT (`nvrtc.h` missing). v12 with `cuda-nvrtc-dev-13-0` got past that and then global-OOM'd spark2 during `cudafe++` after 90.67 GiB weights (`NV_ERR_NO_MEMORY`, ~18 GiB left). `run.sh` refuses any `MOE_BACKEND` other than `marlin` unless `FORCE_UNSAFE_MOE=1`. Do not set `VLLM_GLM53_MOE_INPUT_SCALE=1.0`. That constant underflows per 16-element block. LibertAI's GB10 recipe ([glm53-flash-vllm-gb10](https://github.com/Libertai/glm53-flash-vllm-gb10)) is MTP-3, eager, 64K, about 24 tok/s. It is a different stack from this DFlash2-7 / graphs / 327680 bar. Rollback to that pack: `MODEL=LibertAIDAI/GLM-5.3-Flash-NVFP4 SNAPSHOT_REV=caca4e6a4ebbd66f159d3d2fc256683fd6e27177`.
+The official NVIDIA pack is W4A4 on experts and dense MLP. `--moe-backend` covers only the routed experts; the layer 0-2 dense MLP goes through `--linear-backend`. With `--linear-backend auto` vLLM picks a FlashInfer FP4 GEMM on sm_121 that JIT-compiles during the first profile forward, so `run.sh` pins `LINEAR_BACKEND=marlin` and refuses other values unless `FORCE_UNSAFE_LINEAR=1`. Both ranks should log `Using MarlinNvFp4LinearKernel for NVFP4 GEMM`. Marlin dequantizes weights and never reads an activation `input_scale`, so this pin is a weight-layout + dense-MLP change until an SM121 W4A4 MoE path exists that does not JIT-OOM. `flashinfer_cutlass` is not that path on 2× GB10. v11 dies at JIT (`nvrtc.h` missing). v12 with `cuda-nvrtc-dev-13-0` got past that and then global-OOM'd the worker during `cudafe++` after 90.67 GiB weights (`NV_ERR_NO_MEMORY`, ~18 GiB left). `run.sh` refuses any `MOE_BACKEND` other than `marlin` unless `FORCE_UNSAFE_MOE=1`. Do not set `VLLM_GLM53_MOE_INPUT_SCALE=1.0`. That constant underflows per 16-element block. LibertAI's GB10 recipe ([glm53-flash-vllm-gb10](https://github.com/Libertai/glm53-flash-vllm-gb10)) is MTP-3, eager, 64K. It is a different stack from this DFlash2-7 / graphs / 327680 bar. Rollback to that pack: `MODEL=LibertAIDAI/GLM-5.3-Flash-NVFP4 SNAPSHOT_REV=caca4e6a4ebbd66f159d3d2fc256683fd6e27177`.
 
 `--kv-cache-memory 4445787956` stays the pin on TP=2. Dropping it OOMs GB10 (`NV_ERR_NO_MEMORY`). Raising it boots but backfires under UMA pressure: 5.0 GiB slowed decode ~20% at every concurrency, 5.14 GiB crashed under concurrent load. Two concurrent 20k-word needles (Tony's three-way 20k shape, at two sequences) and two concurrent 64k-word needles (~98k prompt tokens each) returned `hit=1` with docker `OOMKilled=false`. `MemAvailable` stayed about 8 GiB. Tony's anti-oom kill was three sequences at this pin. Occupancy gate: `python3 .cursor/skills/verify-glm53-flash/scripts/needle_probe.py --prompt-tokens 20480 --concurrency 2`. Do not turn on InstantTensor. That loader killed TP=2 ranks here.
 
-Native `max_position_embeddings` is 1,048,576. This pin yields a 372,877-token fp8 hybrid pool at DFlash2-7 (1.14× at 327,680; it was 400,497 / 1.22× at DFlash2-5). A 1M request needs ~8.2 GiB of this `fp8_e4m3` hybrid layout. That is above the UMA crash point, so `run.sh` refuses `--max-model-len` above 327,680 on `fp8_e4m3` unless `FORCE_UNSAFE_CTX=1`. Official NVIDIA KV is still `kv_fp8_cast`. Packed `nvfp4_ds_mla` is the published 2× GB10 path that actually needles 1M. It is a different occupancy lane (different attention backend and image), and its public result decodes ~22 tok/s prose (not measured on this ruler). This recipe does not advertise a 1M window on the fp8 pin.
+Native `max_position_embeddings` is 1,048,576. This pin yields a 372,877-token fp8 hybrid pool at DFlash2-7 (1.14× at 327,680; it was 400,497 / 1.22× at DFlash2-5). A 1M request needs ~8.2 GiB of this `fp8_e4m3` hybrid layout. That is above the UMA crash point, so `run.sh` refuses `--max-model-len` above 327,680 on `fp8_e4m3` unless `FORCE_UNSAFE_CTX=1`. Official NVIDIA KV is still `kv_fp8_cast`. Packed `nvfp4_ds_mla` is the published 2× GB10 path that actually needles 1M. It is a different occupancy lane (different attention backend and image). This recipe does not advertise a 1M window on the fp8 pin.
 
 `chat_template.jinja` honors `enable_thinking`. The stock Hugging Face template and the official NVIDIA Hub template always open `<think>`, so `enable_thinking: false` used to leak chain-of-thought into `content`. Thinking off now seeds an empty `<think></think>` so a Hermes-style tool follow-up does not prefix `</think>` onto `content`. Do not swap in the Hub template. `thinking` is an alias with the same rule as vLLM's `glm45` reasoning parser: thinking is on when both kwargs are unset, otherwise when either is true. Before this, `{"thinking": true}` against the server default `enable_thinking: false` rendered `<think></think>` while the parser waited for `</think>`, so the whole answer landed in `reasoning` and `content` came back empty. `python3 -m unittest discover -s tests` checks the kwarg matrix and that the template differs from the Hub copy in `tests/data/` only in the generation prompt.
 
@@ -223,8 +228,8 @@ Vision is on by default. The pack is `Glm5NextForConditionalGeneration` with `vi
 ## Environment
 
 ```bash
-export HEAD_IP=10.100.8.1
-export WORKER_HOST=spark2
+export HEAD_IP=192.0.2.1  # replace with the head's fabric address
+export WORKER_HOST=worker.example  # replace with the worker SSH name
 export IFACE=enp1s0f1np1
 export HCA=rocep1s0f1
 export PORT=8000
@@ -234,7 +239,7 @@ export MAX_NUM_SEQS=2
 
 Pin `NCCL_IB_HCA`. GB10 exposes four HCAs and two of them are DOWN. Unpinned NCCL picks a dead one and fails with `unhandled system error`.
 
-`EXTRA_ENV` adds container env on both ranks as space-separated `NAME=VALUE` pairs, for example `EXTRA_ENV='MAX_JOBS=2 NCCL_DEBUG=INFO'`. For verbose FlashInfer JIT logs use `EXTRA_ENV='MAX_JOBS=2 FLASHINFER_JIT_VERBOSE=1 FLASHINFER_JIT_DEBUG=0'`: this image's FlashInfer treats `FLASHINFER_JIT_VERBOSE=1` as `FLASHINFER_JIT_DEBUG=1` when `FLASHINFER_JIT_DEBUG` is unset (`flashinfer/jit/core.py:525-528`), so every JIT kernel, the serving kernels included, builds `-O0 --device-debug`. On 2026-09-27 that debug topk build pushed spark1 under the 8 GiB PROFILE floor (`evidence/e0-nvidia-v11/boot1-killed/cause.txt`). `run.sh` refuses `FLASHINFER_JIT_VERBOSE=1` without `FLASHINFER_JIT_DEBUG=0`. Names must match `^(NCCL|VLLM|PYTORCH|TORCH|CUDA|OMP|FLASHINFER|TRITON|TILELANG|GLM53)_[A-Z0-9_]+$` or be `MAX_JOBS`; names containing `TOKEN`, `KEY` or `SECRET` are refused. Ad-hoc v13 switches (`GLM53_*`, [`docker/README-v13.md`](docker/README-v13.md)) go through `EXTRA_ENV`, except the seven a knob sets: `GLM53_NVFP4_W4A16`, `GLM53_INT8_W8A16`, `GLM53_WQ_DEQUANT_MIN_M`, `GLM53_WQ_DEQUANT_GROUPS`, `GLM53_KPOOL_TAIL_FIX`, `GLM53_ADAPTIVE_VERIFY` and `GLM53_ADAPTIVE_VERIFY_TAU`. `run.sh` refuses those in `EXTRA_ENV`, so each has one owner; `VALIDATE_ONLY=1 ./run.sh` prints every `GLM53_*` the containers get (`==> glm53_env:`). `EXTRA_ARGS` adds `vllm serve` flags on both ranks. The head forwards both, and every other setting, to the worker from one `FORWARD_ENVS` list; `VALIDATE_ONLY=1 ./run.sh` prints the exact worker command.
+`EXTRA_ENV` adds container env on both ranks as space-separated `NAME=VALUE` pairs, for example `EXTRA_ENV='MAX_JOBS=2 NCCL_DEBUG=INFO'`. For verbose FlashInfer JIT logs use `EXTRA_ENV='MAX_JOBS=2 FLASHINFER_JIT_VERBOSE=1 FLASHINFER_JIT_DEBUG=0'`: this image's FlashInfer treats `FLASHINFER_JIT_VERBOSE=1` as `FLASHINFER_JIT_DEBUG=1` when `FLASHINFER_JIT_DEBUG` is unset (`flashinfer/jit/core.py:525-528`), so every JIT kernel, the serving kernels included, builds `-O0 --device-debug`. On 2026-09-27 that debug topk build pushed the head under the 8 GiB PROFILE floor (`evidence/e0-nvidia-v11/boot1-killed/cause.txt`). `run.sh` refuses `FLASHINFER_JIT_VERBOSE=1` without `FLASHINFER_JIT_DEBUG=0`. Names must match `^(NCCL|VLLM|PYTORCH|TORCH|CUDA|OMP|FLASHINFER|TRITON|TILELANG|GLM53)_[A-Z0-9_]+$` or be `MAX_JOBS`; names containing `TOKEN`, `KEY` or `SECRET` are refused. Ad-hoc v13 switches (`GLM53_*`, [`docker/README-v13.md`](docker/README-v13.md)) go through `EXTRA_ENV`, except the seven a knob sets: `GLM53_NVFP4_W4A16`, `GLM53_INT8_W8A16`, `GLM53_WQ_DEQUANT_MIN_M`, `GLM53_WQ_DEQUANT_GROUPS`, `GLM53_KPOOL_TAIL_FIX`, `GLM53_ADAPTIVE_VERIFY` and `GLM53_ADAPTIVE_VERIFY_TAU`. `run.sh` refuses those in `EXTRA_ENV`, so each has one owner; `VALIDATE_ONLY=1 ./run.sh` prints every `GLM53_*` the containers get (`==> glm53_env:`). `EXTRA_ARGS` adds `vllm serve` flags on both ranks. The head forwards both, and every other setting, to the worker from one `FORWARD_ENVS` list; `VALIDATE_ONLY=1 ./run.sh` prints the exact worker command.
 
 ## JIT and compile cache
 
@@ -265,7 +270,7 @@ python3 bench_decode.py --cells J             # structured count only (acceptanc
 python3 kit/compare.py --a A1/bench.json A2/bench.json --b B1/bench.json B2/bench.json   # 2+ boots per arm
 ```
 
-The published score is cell A: 8 distinct prose prompts, 512 forced tokens, greedy, thinking off, c=1. Every wave reports `acceptance_len`, `step_ms` and tok/s from `/metrics` deltas. Cell K reruns the old ~98-token prose prompt for continuity. Cell T (`--full` or `--cells T`) sends A's prompts with thinking on (`enable_thinking: true`, no `reasoning_effort`, so Max effort), the regime upstream DFlash2 was trained and benchmarked in (acceptance 4-5.8 on GSM8K / MT-Bench). Its 512 forced tokens count reasoning + content, and TTFT ends at the first reasoning or content token. T is not a published score. A cell is INVALID if swap use grows more than 64 MiB while it runs. The bench exits 1 on any failed or short request, INVALID cell, or unreadable meminfo, and rewrites `DIR/bench.json` after every cell.
+The historical cell A used 8 distinct prose prompts, 512 forced tokens, greedy, thinking off, c=1. Every wave reports `acceptance_len`, `step_ms` and tok/s from `/metrics` deltas. Cell K reruns the old ~98-token prose prompt for continuity. Cell T (`--full` or `--cells T`) sends A's prompts with thinking on (`enable_thinking: true`, no `reasoning_effort`, so Max effort), the regime upstream DFlash2 was trained and benchmarked in (acceptance 4-5.8 on GSM8K / MT-Bench). Its 512 forced tokens count reasoning + content, and TTFT ends at the first reasoning or content token. T is not a published score. A cell is INVALID if swap use grows more than 64 MiB while it runs. The bench exits 1 on any failed or short request, INVALID cell, or unreadable meminfo, and rewrites `DIR/bench.json` after every cell.
 
 `kit/compare.py` uses the serve boot as the sample, not the `bench.json` file. `bench.json` records the boot as `boot_id` (the API server's `process_start_time_seconds`). Older files are grouped by their `evidence/<boot>/bench-N/` directory. Panels from one boot are averaged first. With 2 or more boots per arm it prints KEEP, REVERT or INCONCLUSIVE per cell. With one boot in an arm, the only interval is the within-boot one from same-boot panels, which cannot see boot-to-boot variance. The verdict is then `INCONCLUSIVE(single-boot)` unless that interval clears the ±4% cross-boot band (`--boot-band`). On the same code path, E1a moved tok/s by up to 3.7% against E0 (`evidence/e1a-v13-off/notes.txt`). The old per-file rule called that a REVERT. For a verdict, run 2 boots per arm, ABAB.
 
@@ -288,7 +293,7 @@ python3 quality/compare_tier1.py ~/projects/data/glm53-evals/tier1/nvidia-v11-k7
 
 ```bash
 docker logs -f glm53-flash-nvfp4
-ssh spark2 docker logs -f glm53-flash-nvfp4
+ssh "$WORKER_HOST" docker logs -f glm53-flash-nvfp4
 ```
 
 ## License
